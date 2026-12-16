@@ -15,18 +15,19 @@ Model Y template only for 2025+.
 ## Upload
 Mobile app (v4.59.0+): **Creations → Wrap → Upload**, or copy the 1024 px PNG
 into a `Wraps` folder on a USB drive. Tesla accepts 512–1024 px PNGs up to
-1 MB; these are about 550 KB. The `_4096.png` and `.svg` files are masters for
+1 MB; these are about 770 KB. The `_4096.png` and `.svg` files are masters for
 Adobe or print and are too large for the car.
 
 ## Design
 - **Dark base** `#1a1a28`, as on the website.
-- **Cannabis leaf photography** from the databis.io footer, growing up from
-  the rocker panels and both bumper lips and fading into the dark, the way the
-  site's hero and footer do.
+- **Cannabis leaf photography** from the databis.io footer, re-toned as a
+  duotone from `#1a1a28` to `#e5063e` and enlarged so the leaves read on the
+  car. It covers the front fenders, rear quarters, lower doors, both bumper
+  faces and the liftgate's side wings, fading into the dark around the logos.
 - **Red `#e5063e` radial glows** (the site's card glow) over the wheel arches
   and mirrors, and along the Model Y's hood edge.
-- **Hairline accent**: a thin red-to-transparent line following the leaf line
-  down each side.
+- **Hairline accent**: a thin red line along the doors that fades out at
+  both ends.
 
 ## Logos and brand rules
 - The official SVGs from SharePoint
@@ -38,7 +39,14 @@ Adobe or print and are too large for the car.
   Model 3 hood can't fit it at the minimum size, so it uses the Logo Mark, as
   the guidelines direct.
 - Doors: Landscape logo, 300 px long (the guideline minimum), spanning both
-  doors on each side.
+  doors on each side and **split at the door gap**. In the template the front
+  and rear doors are separated by a 10–14 px gap that the car never shows,
+  while on the car their edges meet. So the part of the logo on the rear door
+  is moved back by the measured gap width (a slight shear, because the gap
+  widens toward the beltline), and the wordmark runs straight across the shut
+  line. In the flat PNG this shows up as a doubled slice of letter inside the
+  gap. That's expected. `preview_door_gap_closed.png` shows all four door
+  logos with the gap closed, the way the car displays them.
 - Rear: Logo Mark.
 - Every logo has its clear space (0.25× the logo-mark height). A check render
   without logos confirms each clear-space box is flat `#1a1a28` (within 2/255),

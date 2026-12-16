@@ -58,25 +58,27 @@ MODELS = {
     "modely": dict(
         template="modely/template.png", name="Databis_ModelY",
         hood=6, rear_logo_panel=13, axis=513.0, y_range=(8.0, 946.0),
-        # Leaf line on the driver side (template x as a function of y):
-        # base under the doors, a kick up at the front fender, a rise over
-        # the rear wheel.
-        leaf=dict(base=58.0, front=92.0, front_end=260.0,
-                  rear=182.0, rear_start=705.0, rear_end=940.0),
-        door_logo=dict(cx=145.0, cy=518.0, height=76.0),
+        doors_left=(7, 11), doors_right=(8, 12),          # (front door, rear door)
+        # Leaf line on the driver side (template x as a function of y): the
+        # whole front fender and rear quarter, the lower doors below the logo.
+        leaf=dict(base=58.0, high=268.0, front_from=255.0, front_to=305.0,
+                  rear_from=722.0, rear_to=772.0),
+        wing_top=640.0,
+        door_logo=dict(cx=145.0, cy=512.0, height=76.0),
         hood_logo=dict(kind="portrait", max_h=200.0),
         rear_logo=dict(kind="mark", max_h=84.0),
         glows=[(120, 130, 210), (175, 905, 230)],   # front fender, rear quarter
         mirror=(260, 427),
         bumper_front=(8, 148), bumper_rear=(890, 1017),
-        hairline_from=285.0,
     ),
     "model3": dict(
         template="model3/template.png", name="Databis_Model3",
         hood=6, rear_logo_panel=15, axis=514.5, y_range=(131.0, 994.0),
-        leaf=dict(base=70.0, front=85.0, front_end=380.0,
-                  rear=160.0, rear_start=775.0, rear_end=985.0),
-        door_logo=dict(cx=154.0, cy=584.0, height=76.0),
+        doors_left=(8, 14), doors_right=(7, 13),
+        leaf=dict(base=70.0, high=268.0, front_from=330.0, front_to=380.0,
+                  rear_from=790.0, rear_to=840.0),
+        wing_top=690.0,
+        door_logo=dict(cx=154.0, cy=576.0, height=76.0),
         # The hood is too narrow for the Portrait logo at its 150 px minimum
         # (136 px max with the clear space), so per the guidelines the Logo
         # Mark is used instead.
@@ -85,11 +87,23 @@ MODELS = {
         glows=[(140, 240, 210), (150, 920, 230)],
         mirror=(272, 449),
         bumper_front=(25, 165), bumper_rear=(879, 1017),
-        hairline_from=380.0,
     ),
 }
 
 LEAF_BLUR = 12.0          # soft edge of the leaf fade (template px)
+LEAF_SCALE = 0.5          # leaf photo scale on the sides (template px per image px)
+BUMPER_SCALE = 0.36       # leaf photo scale on the bumpers
+
+
+def duotone_leaves(img):
+    """Re-tone the site's leaf photo as a navy -> #e5063e duotone so the leaf
+    highlights reach brand red and read clearly on the car."""
+    a = np.asarray(img.convert("RGB")).astype(float)
+    t = np.clip((a[..., 0] - 10.0) / 130.0, 0, 1) ** 0.85
+    navy = np.array([0x1A, 0x1A, 0x28], float)   # = DARK, so the photo's background disappears
+    red = np.array([0xE5, 0x06, 0x3E], float)
+    out = navy * (1 - t[..., None]) + red * t[..., None]
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
 def smoothstep(a, b, x):
@@ -152,9 +166,9 @@ def inline_logo(src, vb, prefix, cx, cy, h, rotate):
 # --- SVG building -------------------------------------------------------------
 def leaf_edge(cfg, y):
     L = cfg["leaf"]
-    ymin = cfg["y_range"][0]
-    return (L["base"] + L["front"] * (1 - smoothstep(ymin, L["front_end"], y))
-            + L["rear"] * smoothstep(L["rear_start"], L["rear_end"], y))
+    rise = L["high"] - L["base"]
+    return (L["base"] + rise * (1 - smoothstep(L["front_from"], L["front_to"], y))
+            + rise * smoothstep(L["rear_from"], L["rear_to"], y))
 
 
 def build_svg(model, logos_dir, leaves_path, with_logos=True):
@@ -162,7 +176,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     lab = panel_labels(os.path.join(REPO, cfg["template"]))
     logos = {k: load_logo_svg(os.path.join(logos_dir, f)) for k, f in LOGO_FILES.items()}
 
-    leaves = Image.open(leaves_path).convert("RGB")
+    leaves = duotone_leaves(Image.open(leaves_path))
     LW, LH = leaves.size
     buf = io.BytesIO()
     leaves.save(buf, "JPEG", quality=90)
@@ -173,14 +187,14 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     xs = leaf_edge(cfg, ys)
     zone = ("M -80 -60 " + " ".join(f"L {x:.2f} {y:.2f}" for x, y in zip(xs, ys))
             + f" L -80 {N + 60} Z")
-    yh = ys[ys >= cfg["hairline_from"]]
-    yh = yh[yh <= cfg["y_range"][1] + 10]
+    L = cfg["leaf"]
+    yh = ys[(ys >= L["front_to"]) & (ys <= L["rear_from"])]   # along the doors only
     hair = "M " + " L ".join(f"{x:.2f} {y:.2f}" for x, y in zip(leaf_edge(cfg, yh) + 14, yh))
 
     # leaves on the side: image turned so its bottom (dense growth) faces the
     # rocker; scaled to run the full length of the car
-    s_side = (N + 40) / LW
-    tx, ty = -12 + s_side * LH, -20
+    s_side = LEAF_SCALE
+    tx, ty = -10 + s_side * LH, -200
     side_leaves = (f'<use href="#leaves" transform="translate({tx:.2f} {ty:.2f}) '
                    f'rotate(90) scale({s_side:.5f})"/>')
 
@@ -199,7 +213,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     # bumpers: leaves growing up from the lower lip, fading toward the body
     fb0, fb1 = cfg["bumper_front"]
     rb0, rb1 = cfg["bumper_rear"]
-    s_b = 0.26
+    s_b = BUMPER_SCALE
     bw, bh = s_b * LW, s_b * LH
     front = f"""
   <g mask="url(#frontMask)">
@@ -223,14 +237,53 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
             w, hh = hh, w
         placed[key] = dict(kind=kind, box=(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2))
 
+    def put_split(key, cx, cy, h, rot, doors):
+        """Landscape logo spanning both doors, split at the door gap.
+
+        On the car the front door's rear edge meets the rear door's front
+        edge, but in the template they're separated by a gap that is never
+        shown. The part of the logo on the rear door is therefore moved back
+        by the gap width (a slight shear, since the gap widens toward the
+        beltline), so the lettering runs straight across the shut line.
+        """
+        src, vb = logos["landscape"]
+        w = h * vb[2] / vb[3]                       # logo length, along the car
+        # Fit the two door edges across the logo's own band (the doors' rounded
+        # top corners lie outside it and would skew the fit). Within the band
+        # both edges, and so the gap width, are straight to within ~1 px.
+        band = np.arange(int(np.floor(cx - h / 2)), int(np.ceil(cx + h / 2)) + 1)
+        fe = np.array([np.where(lab[:, c] == doors[0])[0].max() for c in band], float)
+        rs = np.array([np.where(lab[:, c] == doors[1])[0].min() for c in band], float)
+        fe_b, fe_a = np.polyfit(band, fe + 0.5, 1)   # +0.5: pixel edge, not pixel centre
+        rs_b, rs_a = np.polyfit(band, rs - 0.5, 1)
+        b, a = rs_b - fe_b, rs_a - fe_a               # gap width = a + b * x
+        cols = np.array([band[0] - 30, band[-1] + 30], float)
+        mid = (fe_a + rs_a) / 2 + (fe_b + rs_b) / 2 * cols
+        top = cy - w / 2 - 60
+        bot = cy + w / 2 + 80
+        front_poly = " ".join([f"{cols[0]},{top}", f"{cols[-1]},{top}"]
+                              + [f"{c},{m:.2f}" for c, m in zip(cols[::-1], mid[::-1])])
+        rear_poly = " ".join([f"{c},{m:.2f}" for c, m in zip(cols, mid)]
+                             + [f"{cols[-1]},{bot}", f"{cols[0]},{bot}"])
+        svg, _ = inline_logo(src, vb, f"{key}a-", cx, cy, h, rot)
+        svg_b, _ = inline_logo(src, vb, f"{key}b-", cx, cy, h, rot)
+        parts.append(
+            f'<clipPath id="{key}-front" clipPathUnits="userSpaceOnUse"><polygon points="{front_poly}"/></clipPath>'
+            f'<clipPath id="{key}-rear" clipPathUnits="userSpaceOnUse"><polygon points="{rear_poly}"/></clipPath>'
+            f'<g clip-path="url(#{key}-front)">{svg}</g>'
+            f'<g clip-path="url(#{key}-rear)"><g transform="matrix(1 {b:.6f} 0 1 0 {a:.4f})">{svg_b}</g></g>')
+        gap = a + b * cx
+        placed[key] = dict(kind="landscape", gap=gap, front_edge=(fe_a, fe_b), rear_edge=(rs_a, rs_b),
+                           box=(cx - h / 2, cy - w / 2, cx + h / 2, cy + w / 2 + gap))
+
     hl = cfg["hood_logo"]
     vb = logos[hl["kind"]][1]
     cx, cy, h = fit_in_panel(lab == cfg["hood"], vb[3] / vb[2], 0.25 * MARK_SHARE[hl["kind"]], hl["max_h"])
     put("hood", hl["kind"], cx, cy, h, 180)          # upright seen from the front
     hood_clear_top = cy - h / 2 - 0.25 * MARK_SHARE[hl["kind"]] * h
     dl = cfg["door_logo"]
-    put("doorL", "landscape", dl["cx"], dl["cy"], dl["height"], 90)     # driver side
-    put("doorR", "landscape", 2 * cfg["axis"] - dl["cx"], dl["cy"], dl["height"], -90)
+    put_split("doorL", dl["cx"], dl["cy"], dl["height"], 90, cfg["doors_left"])       # driver side
+    put_split("doorR", 2 * cfg["axis"] - dl["cx"], dl["cy"], dl["height"], -90, cfg["doors_right"])
     rl = cfg["rear_logo"]
     vb = logos[rl["kind"]][1]
     cx, cy, h = fit_in_panel(lab == cfg["rear_logo_panel"], vb[3] / vb[2], 0.25 * MARK_SHARE[rl["kind"]], rl["max_h"])
@@ -250,17 +303,17 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
   <defs>
     <image id="leaves" width="{LW}" height="{LH}" preserveAspectRatio="none" href="{leaves_uri}"/>
     <radialGradient id="glow">
-      <stop offset="0.07" stop-color="{RED}" stop-opacity="0.42"/>
+      <stop offset="0.07" stop-color="{RED}" stop-opacity="0.5"/>
       <stop offset="0.66" stop-color="{RED}" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="glowSoft">
       <stop offset="0" stop-color="{RED}" stop-opacity="0.45"/>
       <stop offset="0.66" stop-color="{RED}" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="hairGrad" gradientUnits="userSpaceOnUse" x1="0" y1="{cfg['hairline_from']}" x2="0" y2="{cfg['y_range'][1]}">
+    <linearGradient id="hairGrad" gradientUnits="userSpaceOnUse" x1="0" y1="{L['front_to']}" x2="0" y2="{L['rear_from']}">
       <stop offset="0" stop-color="{RED}" stop-opacity="0"/>
-      <stop offset="0.45" stop-color="{RED}" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="{RED}" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="{RED}" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="{RED}" stop-opacity="0"/>
     </linearGradient>
     <filter id="soft" filterUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
       <feGaussianBlur stdDeviation="{LEAF_BLUR}"/>
@@ -271,17 +324,20 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     <mask id="leafMask" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
       <path d="{zone}" fill="#fff" filter="url(#soft)"/>
     </mask>
-    <linearGradient id="fadeDown" gradientUnits="userSpaceOnUse" x1="0" y1="{fb0 + 22}" x2="0" y2="{fb0 + 105}">
+    <linearGradient id="fadeDown" gradientUnits="userSpaceOnUse" x1="0" y1="{fb0 + 55}" x2="0" y2="{fb1 - 2}">
       <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
     <mask id="frontMask" maskUnits="userSpaceOnUse" x="0" y="-100" width="{N}" height="400">
       <rect x="250" y="-100" width="524" height="400" fill="url(#fadeDown)" filter="url(#feather)"/>
     </mask>
-    <linearGradient id="fadeUp" gradientUnits="userSpaceOnUse" x1="0" y1="{rb1 - 30}" x2="0" y2="{max(rear_clear_bottom + 10, rb1 - 85):.1f}">
+    <linearGradient id="fadeUp" gradientUnits="userSpaceOnUse" x1="0" y1="{max(rb1 - 20, rear_clear_bottom + 65):.1f}" x2="0" y2="{rear_clear_bottom + 50:.1f}">
       <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
-    <mask id="rearMask" maskUnits="userSpaceOnUse" x="0" y="{rb0 - 100}" width="{N}" height="400">
+    <mask id="rearMask" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N + 200}">
       <rect x="250" y="{rb0 - 100}" width="524" height="400" fill="url(#fadeUp)" filter="url(#feather)"/>
+      <!-- rear bumper ends and the liftgate's side wings, well clear of the rear logo -->
+      <rect x="230" y="{cfg['wing_top']}" width="170" height="600" fill="#fff" filter="url(#feather)"/>
+      <rect x="624" y="{cfg['wing_top']}" width="170" height="600" fill="#fff" filter="url(#feather)"/>
     </mask>
   </defs>
   <rect width="{N}" height="{N}" fill="{DARK}"/>
