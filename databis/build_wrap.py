@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Build the Databis custom wraps (v2) for Tesla Model Y (pre-2025) and
+"""Build the Databis custom wraps for Tesla Model Y (pre-2025) and
 Model 3 (pre-2024) as SVG masters, then export PNGs.
 
-Style follows databis.io: dark #1a1a28 base, the site's red-tinted cannabis
-leaf photography fading into the dark, soft #e5063e radial glows and a
-red-to-transparent hairline. Logos are the official Databis(R) SVG artwork
+Style follows databis.io: dark #1a1a28 base, the site's cannabis leaf
+photography (re-toned to brand red) over the whole body, fading through a
+soft #e5063e glow into dark space around each logo. The fades follow the
+distance from each logo's clear space, not panel shapes. Logos are the official Databis(R) SVG artwork
 (BRANDING/2026_Sept_DatabisBranding/01 Logo Registered Trademark/svg),
 inlined unchanged apart from namespacing their internal class/id names so
 several logos can share one document. They are only scaled and turned so
@@ -59,15 +60,11 @@ MODELS = {
         template="modely/template.png", name="Databis_ModelY",
         hood=6, rear_logo_panel=13, axis=513.0, y_range=(8.0, 946.0),
         doors_left=(7, 11), doors_right=(8, 12),          # (front door, rear door)
-        # Leaf line on the driver side (template x as a function of y): the
-        # whole front fender and rear quarter, the lower doors below the logo.
-        leaf=dict(base=58.0, high=268.0, front_from=255.0, front_to=305.0,
-                  rear_from=722.0, rear_to=772.0),
-        wing_top=640.0,
+        fenders=(3, 2),                                   # (driver, passenger)
         door_logo=dict(cx=145.0, cy=512.0, height=76.0),
         hood_logo=dict(kind="portrait", max_h=200.0),
         rear_logo=dict(kind="mark", max_h=84.0),
-        glows=[(120, 130, 210), (175, 905, 230)],   # front fender, rear quarter
+        glows=[(85, 190, 170), (175, 905, 230)],    # front wheel arch, rear quarter
         mirror=(260, 427),
         bumper_front=(8, 148), bumper_rear=(890, 1017),
     ),
@@ -75,24 +72,106 @@ MODELS = {
         template="model3/template.png", name="Databis_Model3",
         hood=6, rear_logo_panel=15, axis=514.5, y_range=(131.0, 994.0),
         doors_left=(8, 14), doors_right=(7, 13),
-        leaf=dict(base=70.0, high=268.0, front_from=330.0, front_to=380.0,
-                  rear_from=790.0, rear_to=840.0),
-        wing_top=690.0,
+        fenders=(3, 2),
         door_logo=dict(cx=154.0, cy=576.0, height=76.0),
         # The hood is too narrow for the Portrait logo at its 150 px minimum
         # (136 px max with the clear space), so per the guidelines the Logo
         # Mark is used instead.
         hood_logo=dict(kind="mark", max_h=130.0),
         rear_logo=dict(kind="mark", max_h=80.0),
-        glows=[(140, 240, 210), (150, 920, 230)],
+        glows=[(105, 290, 170), (150, 920, 230)],
         mirror=(272, 449),
         bumper_front=(25, 165), bumper_rear=(879, 1017),
     ),
 }
 
-LEAF_BLUR = 12.0          # soft edge of the leaf fade (template px)
+# Around each logo there is a dark pocket: the smallest ellipse that holds
+# the logo's whole clear space (so it is flat dark, and has no straight
+# edges or corners). Outside it, by distance d in template px:
+#   leaves build up from d = 10 to 120, and a soft red glow rises over the
+#   first 50 px and fades out by 170: leaves -> red glow -> dark.
+LEAF_FADE = (10.0, 120.0)
+GLOW_RISE = 50.0
+GLOW_FALL = (70.0, 170.0)
+GLOW_PEAK = 0.4
+MASK_RES = 2048
+SEAM_BLEND = 70.0         # fender band (template px) that takes on the hood edge's look
+SEAM_LEAF = 0.5           # the hood edge sits over a sparser part of the leaf photo, so at
+                          # the same mask value it shows about half the leaves of the fender
 LEAF_SCALE = 0.5          # leaf photo scale on the sides (template px per image px)
 BUMPER_SCALE = 0.36       # leaf photo scale on the bumpers
+
+
+def match_hood_seams(masks, lab, cfg):
+    """Make each front fender's top edge match the hood edge it meets.
+
+    On the car the hood's side edges meet the tops of the front fenders,
+    but in the template those pieces are far apart, so a fade that is smooth
+    in the flat image would still jump at that seam. Along each fender's top
+    edge the masks copy the adjoining hood edge's values, then blend back to
+    their own values over SEAM_BLEND px down the fender.
+    """
+    k = MASK_RES // N
+    L2 = np.kron(lab, np.ones((k, k), int))
+    hood = L2 == cfg["hood"]
+    rows_h = np.where(hood.any(1))[0]
+    X = np.arange(MASK_RES)[None, :]
+    out = [m.copy() for m in masks]
+    for side, fid in zip((1, -1), cfg["fenders"]):          # 1: driver (template left)
+        fen = L2 == fid
+        rows_f = np.where(fen.any(1))[0]
+        if side == 1:
+            xh = hood[rows_h].argmax(1) + 3 * k                         # just inside the hood's left edge
+            xe = np.array([np.where(fen[y])[0].max() for y in rows_f])  # fender's top (inboard) edge
+        else:
+            xh = MASK_RES - 1 - hood[rows_h][:, ::-1].argmax(1) - 3 * k
+            xe = np.array([np.where(fen[y])[0].min() for y in rows_f])
+        # front of fender <-> front of hood, rear <-> rear (linear along the car)
+        yh = rows_h.min() + (rows_f - rows_f.min()) * (np.ptp(rows_h) / np.ptp(rows_f))
+        dist = (xe[:, None] - X) * side                       # px from the fender's top edge
+        w = smoothstep(0, SEAM_BLEND * k, dist)
+        f = fen[rows_f]
+        for o, m, scale in zip(out, masks, (SEAM_LEAF, 1.0)):
+            edge = scale * np.interp(yh, rows_h, m[rows_h, xh])
+            blended = edge[:, None] * (1 - w) + m[rows_f] * w
+            o[rows_f] = np.where(f, blended, o[rows_f])   # keep the other side's changes
+    return out
+
+
+def fade_masks(placed, lab, cfg):
+    """Greyscale mask images (data URIs) for the leaves and the red glow.
+
+    Both depend only on the distance to the dark pocket around the nearest
+    logo, never on panel shapes, so no fade edge lines up with a door or
+    hood seam.
+    """
+    g = (np.arange(MASK_RES) + 0.5) * N / MASK_RES
+    X, Y = np.meshgrid(g, g)
+    d = np.full(X.shape, np.inf)
+    for key, v in placed.items():
+        x0, y0, x1, y1 = v["box"]
+        if key.startswith("door"):
+            markh = x1 - x0                         # turned 90 deg: logo height runs along x
+        else:
+            markh = (y1 - y0) * MARK_SHARE[v["kind"]]
+        mg = 0.25 * markh
+        x0, y0, x1, y1 = x0 - mg, y0 - mg, x1 + mg, y1 + mg
+        # smallest ellipse holding the clear-space box: semi-axes sqrt(2) x half-size
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        A, B = (x1 - x0) / 2 * np.sqrt(2), (y1 - y0) / 2 * np.sqrt(2)
+        u, v = (X - cx) / A, (Y - cy) / B
+        r = np.hypot(u, v)
+        grad = np.hypot(u / A, v / B) / np.maximum(r, 1e-9)   # |grad r|
+        d = np.minimum(d, np.maximum(r - 1, 0) / grad)       # ~ distance outside the ellipse
+    leaf = smoothstep(*LEAF_FADE, d)
+    glow = GLOW_PEAK * smoothstep(0, GLOW_RISE, d) * (1 - smoothstep(*GLOW_FALL, d))
+    leaf, glow = match_hood_seams((leaf, glow), lab, cfg)
+
+    def uri(a):
+        buf = io.BytesIO()
+        Image.fromarray(np.round(a * 255).astype(np.uint8), "L").save(buf, "PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    return uri(leaf), uri(glow)
 
 
 def duotone_leaves(img):
@@ -164,13 +243,6 @@ def inline_logo(src, vb, prefix, cx, cy, h, rotate):
 
 
 # --- SVG building -------------------------------------------------------------
-def leaf_edge(cfg, y):
-    L = cfg["leaf"]
-    rise = L["high"] - L["base"]
-    return (L["base"] + rise * (1 - smoothstep(L["front_from"], L["front_to"], y))
-            + rise * smoothstep(L["rear_from"], L["rear_to"], y))
-
-
 def build_svg(model, logos_dir, leaves_path, with_logos=True):
     cfg = MODELS[model]
     lab = panel_labels(os.path.join(REPO, cfg["template"]))
@@ -182,49 +254,32 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     leaves.save(buf, "JPEG", quality=90)
     leaves_uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
-    # leaf zone on the driver side: everything outboard of the leaf edge
-    ys = np.linspace(-60, N + 60, 400)
-    xs = leaf_edge(cfg, ys)
-    zone = ("M -80 -60 " + " ".join(f"L {x:.2f} {y:.2f}" for x, y in zip(xs, ys))
-            + f" L -80 {N + 60} Z")
-    L = cfg["leaf"]
-    yh = ys[(ys >= L["front_to"]) & (ys <= L["rear_from"])]   # along the doors only
-    hair = "M " + " L ".join(f"{x:.2f} {y:.2f}" for x, y in zip(leaf_edge(cfg, yh) + 14, yh))
-
-    # leaves on the side: image turned so its bottom (dense growth) faces the
-    # rocker; scaled to run the full length of the car
+    # --- leaf layers ----------------------------------------------------------
+    # The site's leaf photo laid over the whole body: on each side turned so
+    # the dense growth faces the rocker, on the bumpers growing up from the
+    # lower lips. Every copy is opaque with a #1a1a28 background, so they're
+    # combined with "lighten": the background vanishes and only leaves add up.
+    ax = cfg["axis"]
     s_side = LEAF_SCALE
     tx, ty = -10 + s_side * LH, -200
-    side_leaves = (f'<use href="#leaves" transform="translate({tx:.2f} {ty:.2f}) '
-                   f'rotate(90) scale({s_side:.5f})"/>')
-
-    glows = "".join(f'<circle cx="{gx}" cy="{gy}" r="{gr}" fill="url(#glow)"/>'
-                    for gx, gy, gr in cfg["glows"])
-    mx, my = cfg["mirror"]
-    side = f"""
-  <g id="side">
-    <g mask="url(#leafMask)">{side_leaves}</g>
-    {glows}
-    <ellipse cx="{mx}" cy="{my}" rx="70" ry="48" fill="url(#glow)"/>
-    <path d="{hair}" fill="none" stroke="url(#hairGrad)" stroke-width="1.3" stroke-linecap="round"/>
-  </g>
-  <use href="#side" transform="translate({2 * cfg['axis']:.2f} 0) scale(-1 1)"/>"""
-
-    # bumpers: leaves growing up from the lower lip, fading toward the body
+    side_img = (f'<use href="#leaves" transform="translate({tx:.2f} {ty:.2f}) '
+                f'rotate(90) scale({s_side:.5f})"/>')
     fb0, fb1 = cfg["bumper_front"]
     rb0, rb1 = cfg["bumper_rear"]
     s_b = BUMPER_SCALE
     bw, bh = s_b * LW, s_b * LH
-    front = f"""
-  <g mask="url(#frontMask)">
-    <use href="#leaves" transform="translate({512 + bw / 2:.2f} {fb0 - 60 + bh:.2f}) rotate(180) scale({s_b})"/>
-  </g>
-  <ellipse cx="512" cy="{fb0 - 40}" rx="420" ry="190" fill="url(#glow)"/>"""
-    rear = f"""
-  <g mask="url(#rearMask)">
-    <use href="#leaves" transform="translate({512 - bw / 2:.2f} {rb1 + 60 - bh:.2f}) scale({s_b})"/>
-  </g>
-  <ellipse cx="512" cy="{rb1 + 40}" rx="420" ry="190" fill="url(#glow)"/>"""
+    blend = 'style="mix-blend-mode:lighten"'
+    leaf_layers = f"""
+    <g mask="url(#halfL)" {blend}>{side_img}</g>
+    <g mask="url(#halfR)" {blend}><g transform="translate({2 * ax:.2f} 0) scale(-1 1)">{side_img}</g></g>
+    <g mask="url(#frontFade)" {blend}><use href="#leaves" transform="translate({512 + bw / 2:.2f} {fb0 - 60 + bh:.2f}) rotate(180) scale({s_b})"/></g>
+    <g mask="url(#rearFade)" {blend}><use href="#leaves" transform="translate({512 - bw / 2:.2f} {rb1 + 60 - bh:.2f}) scale({s_b})"/></g>"""
+
+    # red light over the wheel arches and mirrors (the site's card glow), both sides
+    mx, my = cfg["mirror"]
+    glow_spots = [(gx, gy, gr, gr) for gx, gy, gr in cfg["glows"]] + [(mx, my, 70, 48)]
+    glows = "".join(f'<ellipse cx="{x:.1f}" cy="{y}" rx="{rx}" ry="{ry}" fill="url(#glow)"/>'
+                    for gx, y, rx, ry in glow_spots for x in (gx, 2 * ax - gx))
 
     # --- logos ---------------------------------------------------------------
     placed, parts = {}, []
@@ -297,6 +352,8 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     hood = (f'<ellipse cx="512" cy="{gy:.1f}" rx="{2.6 * gry:.1f}" ry="{gry:.1f}" fill="url(#glowSoft)"/>'
             if gry >= 40 else "")      # too tight to read as a glow: leave the hood clean
 
+    leaf_mask, glow_mask = fade_masks(placed, lab, cfg)
+
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="{N}" height="{N}" viewBox="0 0 {N} {N}">
   <title>Databis wrap - {model}</title>
@@ -310,40 +367,45 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
       <stop offset="0" stop-color="{RED}" stop-opacity="0.45"/>
       <stop offset="0.66" stop-color="{RED}" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="hairGrad" gradientUnits="userSpaceOnUse" x1="0" y1="{L['front_to']}" x2="0" y2="{L['rear_from']}">
-      <stop offset="0" stop-color="{RED}" stop-opacity="0"/>
-      <stop offset="0.5" stop-color="{RED}" stop-opacity="0.8"/>
-      <stop offset="1" stop-color="{RED}" stop-opacity="0"/>
-    </linearGradient>
-    <filter id="soft" filterUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
-      <feGaussianBlur stdDeviation="{LEAF_BLUR}"/>
-    </filter>
-    <filter id="feather" filterUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
-      <feGaussianBlur stdDeviation="22"/>
-    </filter>
-    <mask id="leafMask" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
-      <path d="{zone}" fill="#fff" filter="url(#soft)"/>
-    </mask>
-    <linearGradient id="fadeDown" gradientUnits="userSpaceOnUse" x1="0" y1="{fb0 + 55}" x2="0" y2="{fb1 - 2}">
+    <!-- each side's leaves stay on their own half of the car -->
+    <linearGradient id="halfGradL" gradientUnits="userSpaceOnUse" x1="{ax - 40:.1f}" y1="0" x2="{ax + 40:.1f}" y2="0">
       <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
-    <mask id="frontMask" maskUnits="userSpaceOnUse" x="0" y="-100" width="{N}" height="400">
-      <rect x="250" y="-100" width="524" height="400" fill="url(#fadeDown)" filter="url(#feather)"/>
+    <linearGradient id="halfGradR" gradientUnits="userSpaceOnUse" x1="{ax - 40:.1f}" y1="0" x2="{ax + 40:.1f}" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="halfL" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
+      <rect x="-200" y="-200" width="{N + 400}" height="{N + 400}" fill="url(#halfGradL)"/>
     </mask>
-    <linearGradient id="fadeUp" gradientUnits="userSpaceOnUse" x1="0" y1="{max(rb1 - 20, rear_clear_bottom + 65):.1f}" x2="0" y2="{rear_clear_bottom + 50:.1f}">
+    <mask id="halfR" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
+      <rect x="-200" y="-200" width="{N + 400}" height="{N + 400}" fill="url(#halfGradR)"/>
+    </mask>
+    <!-- the bumper leaf images fade out toward the middle of the car, so their edges never show -->
+    <linearGradient id="frontGrad" gradientUnits="userSpaceOnUse" x1="0" y1="{fb1 + 30}" x2="0" y2="{fb1 + 230}">
       <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
-    <mask id="rearMask" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N + 200}">
-      <rect x="250" y="{rb0 - 100}" width="524" height="400" fill="url(#fadeUp)" filter="url(#feather)"/>
-      <!-- rear bumper ends and the liftgate's side wings, well clear of the rear logo -->
-      <rect x="230" y="{cfg['wing_top']}" width="170" height="600" fill="#fff" filter="url(#feather)"/>
-      <rect x="624" y="{cfg['wing_top']}" width="170" height="600" fill="#fff" filter="url(#feather)"/>
+    <linearGradient id="rearGrad" gradientUnits="userSpaceOnUse" x1="0" y1="{rb0 - 30}" x2="0" y2="{rb0 - 230}">
+      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="frontFade" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
+      <rect x="-200" y="-200" width="{N + 400}" height="{N + 400}" fill="url(#frontGrad)"/>
+    </mask>
+    <mask id="rearFade" maskUnits="userSpaceOnUse" x="-200" y="-200" width="{N + 400}" height="{N + 400}">
+      <rect x="-200" y="-200" width="{N + 400}" height="{N + 400}" fill="url(#rearGrad)"/>
+    </mask>
+    <!-- fades by distance from the dark pocket around each logo (see fade_masks) -->
+    <mask id="leafFade" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N}">
+      <image width="{N}" height="{N}" preserveAspectRatio="none" href="{leaf_mask}"/>
+    </mask>
+    <mask id="glowFade" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N}">
+      <image width="{N}" height="{N}" preserveAspectRatio="none" href="{glow_mask}"/>
     </mask>
   </defs>
   <rect width="{N}" height="{N}" fill="{DARK}"/>
-  {side}
-  {front}
-  {rear}
+  <rect width="{N}" height="{N}" fill="{RED}" mask="url(#glowFade)"/>
+  <g mask="url(#leafFade)" style="isolation:isolate">{leaf_layers}
+  </g>
+  {glows}
   {hood}
   {''.join(parts) if with_logos else ''}
 </svg>

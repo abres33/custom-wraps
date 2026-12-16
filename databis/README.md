@@ -15,19 +15,25 @@ Model Y template only for 2025+.
 ## Upload
 Mobile app (v4.59.0+): **Creations → Wrap → Upload**, or copy the 1024 px PNG
 into a `Wraps` folder on a USB drive. Tesla accepts 512–1024 px PNGs up to
-1 MB; these are about 770 KB. The `_4096.png` and `.svg` files are masters for
+1 MB; these are about 850 KB. The `_4096.png` and `.svg` files are masters for
 Adobe or print and are too large for the car.
 
 ## Design
 - **Dark base** `#1a1a28`, as on the website.
 - **Cannabis leaf photography** from the databis.io footer, re-toned as a
-  duotone from `#1a1a28` to `#e5063e` and enlarged so the leaves read on the
-  car. It covers the front fenders, rear quarters, lower doors, both bumper
-  faces and the liftgate's side wings, fading into the dark around the logos.
+  duotone from `#1a1a28` to `#e5063e`, covering the whole body.
+- **Soft dark pocket around each logo**: the smallest ellipse that holds the
+  logo's clear space, so there are no straight edges or corners. Moving
+  outward, the colour goes dark → soft red glow → full leaves over about
+  120 px. The fades follow the distance from each logo, not panel shapes, so
+  no fade edge lines up with a door or fender seam.
+- **Hood-to-fender seams matched.** On the car the hood's sides meet the tops
+  of the front fenders, but in the template they're far apart. So each
+  fender's top edge copies the look of the hood edge it meets, then blends
+  into full leaves over 70 px. Measured on the renders, the two sides of that
+  seam match to within about 10/255 all along it.
 - **Red `#e5063e` radial glows** (the site's card glow) over the wheel arches
   and mirrors, and along the Model Y's hood edge.
-- **Hairline accent**: a thin red line along the doors that fades out at
-  both ends.
 
 ## Logos and brand rules
 - The official SVGs from SharePoint
