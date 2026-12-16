@@ -49,11 +49,15 @@ Adobe or print and are too large for the car.
   and rear doors are separated by a 10–14 px gap that the car never shows,
   while on the car their edges meet. So the part of the logo on the rear door
   is moved back by the measured gap width (a slight shear, because the gap
-  widens toward the beltline), and the wordmark runs straight across the shut
-  line. In the flat PNG this shows up as a doubled slice of letter inside the
+  widens toward the beltline) plus 5 px. Those 5 px are texture the 3D doors'
+  edges hide as they curl into the shut line (about 2.5 px each side),
+  measured from on-car screenshots where a ~5 px sliver of a letter went
+  missing. With that, the wordmark runs straight across the shut line. In the flat PNG this shows up as a doubled slice of letter inside the
   gap. That's expected. `preview_door_gap_closed.png` shows all four door
   logos with the gap closed, the way the car displays them.
-- Rear: Logo Mark.
+- Rear: no logo. On the car the liftgate folds over its lower lip right
+  where a badge would sit, and Tesla's own badge lands on top of it, so the
+  rear carries just the leaves and glow.
 - Every logo has its clear space (0.25× the logo-mark height). A check render
   without logos confirms each clear-space box is flat `#1a1a28` (within 2/255),
   with no leaves, glow or hairline inside.

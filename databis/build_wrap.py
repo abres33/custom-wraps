@@ -58,19 +58,18 @@ LOGO_FILES = {
 MODELS = {
     "modely": dict(
         template="modely/template.png", name="Databis_ModelY",
-        hood=6, rear_logo_panel=13, axis=513.0, y_range=(8.0, 946.0),
+        hood=6, axis=513.0, y_range=(8.0, 946.0),
         doors_left=(7, 11), doors_right=(8, 12),          # (front door, rear door)
         fenders=(3, 2),                                   # (driver, passenger)
         door_logo=dict(cx=145.0, cy=512.0, height=76.0),
         hood_logo=dict(kind="portrait", max_h=200.0),
-        rear_logo=dict(kind="mark", max_h=84.0),
         glows=[(85, 190, 170), (175, 905, 230)],    # front wheel arch, rear quarter
         mirror=(260, 427),
         bumper_front=(8, 148), bumper_rear=(890, 1017),
     ),
     "model3": dict(
         template="model3/template.png", name="Databis_Model3",
-        hood=6, rear_logo_panel=15, axis=514.5, y_range=(131.0, 994.0),
+        hood=6, axis=514.5, y_range=(131.0, 994.0),
         doors_left=(8, 14), doors_right=(7, 13),
         fenders=(3, 2),
         door_logo=dict(cx=154.0, cy=576.0, height=76.0),
@@ -78,7 +77,6 @@ MODELS = {
         # (136 px max with the clear space), so per the guidelines the Logo
         # Mark is used instead.
         hood_logo=dict(kind="mark", max_h=130.0),
-        rear_logo=dict(kind="mark", max_h=80.0),
         glows=[(105, 290, 170), (150, 920, 230)],
         mirror=(272, 449),
         bumper_front=(25, 165), bumper_rear=(879, 1017),
@@ -96,6 +94,11 @@ GLOW_FALL = (70.0, 170.0)
 GLOW_PEAK = 0.4
 MASK_RES = 2048
 SEAM_BLEND = 70.0         # fender band (template px) that takes on the hood edge's look
+# The 3D doors' edges curl into the shut line, so about 2.5 px of texture next
+# to each door edge is never seen from the side. Measured on the car (a ~5 px
+# sliver went missing from the letter at the gap), so the logo's rear-door part
+# is shifted by the template gap plus this much.
+DOOR_EDGE_HIDDEN = 5.0
 SEAM_LEAF = 0.5           # the hood edge sits over a sparser part of the leaf photo, so at
                           # the same mask value it shows about half the leaves of the fender
 LEAF_SCALE = 0.5          # leaf photo scale on the sides (template px per image px)
@@ -311,7 +314,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
         rs = np.array([np.where(lab[:, c] == doors[1])[0].min() for c in band], float)
         fe_b, fe_a = np.polyfit(band, fe + 0.5, 1)   # +0.5: pixel edge, not pixel centre
         rs_b, rs_a = np.polyfit(band, rs - 0.5, 1)
-        b, a = rs_b - fe_b, rs_a - fe_a               # gap width = a + b * x
+        b, a = rs_b - fe_b, rs_a - fe_a + DOOR_EDGE_HIDDEN   # hidden width = a + b * x
         cols = np.array([band[0] - 30, band[-1] + 30], float)
         mid = (fe_a + rs_a) / 2 + (fe_b + rs_b) / 2 * cols
         top = cy - w / 2 - 60
@@ -339,11 +342,8 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     dl = cfg["door_logo"]
     put_split("doorL", dl["cx"], dl["cy"], dl["height"], 90, cfg["doors_left"])       # driver side
     put_split("doorR", 2 * cfg["axis"] - dl["cx"], dl["cy"], dl["height"], -90, cfg["doors_right"])
-    rl = cfg["rear_logo"]
-    vb = logos[rl["kind"]][1]
-    cx, cy, h = fit_in_panel(lab == cfg["rear_logo_panel"], vb[3] / vb[2], 0.25 * MARK_SHARE[rl["kind"]], rl["max_h"])
-    put("rear", rl["kind"], cx, cy, h, 0)
-    rear_clear_bottom = cy + h / 2 + 0.25 * h
+    # No rear logo: on the car the liftgate folds over its lower lip right
+    # where a badge would sit, and Tesla's own badge lands on top of it.
 
     # hood glow from the front edge, ending before the logo's clear space
     hood_ys = np.where(lab == cfg["hood"])[0]
