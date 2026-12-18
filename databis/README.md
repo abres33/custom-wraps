@@ -52,7 +52,19 @@ Adobe or print and are too large for the car.
   widens toward the beltline) plus 5 px. Those 5 px are texture the 3D doors'
   edges hide as they curl into the shut line (about 2.5 px each side),
   measured from on-car screenshots where a ~5 px sliver of a letter went
-  missing. With that, the wordmark runs straight across the shut line. In the flat PNG this shows up as a doubled slice of letter inside the
+  missing.
+  - Tesla's model still draws the shut line itself as a thin dark line, so
+    any letter crossing it shows a cut. **Passenger side:** the mark faces
+    the rear, so the logo is placed with the shut line in the empty space
+    between the mark and the D. No letter crosses it, and the mark sits
+    clear of the curve over the rear wheel. On the Model Y there's ~16 px of
+    margin each side. On the Model 3 the front door is shorter, and at full
+    size the shut line grazes the D's lower-left edge. **Driver side:** the
+    mark faces forward, and at full size the wordmark can't fit on the rear
+    door, so the shut line crosses the T. Both are known trade-offs of
+    keeping the full 300 px size.
+  - `preview_door_gap_closed.png` simulates all four door logos as the car
+    shows them: gap closed, shut line drawn. In the flat PNG this shows up as a doubled slice of letter inside the
   gap. That's expected. `preview_door_gap_closed.png` shows all four door
   logos with the gap closed, the way the car displays them.
 - Rear: no logo. On the car the liftgate folds over its lower lip right

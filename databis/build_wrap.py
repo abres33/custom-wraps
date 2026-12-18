@@ -61,7 +61,11 @@ MODELS = {
         hood=6, axis=513.0, y_range=(8.0, 946.0),
         doors_left=(7, 11), doors_right=(8, 12),          # (front door, rear door)
         fenders=(3, 2),                                   # (driver, passenger)
-        door_logo=dict(cx=145.0, cy=512.0, height=76.0),
+        # passenger_seam_u: on the passenger side the mark faces the rear, so the
+        # logo is placed with the door gap in the empty space between the mark
+        # and the D (logo units from the mark's end; that space runs 130-200),
+        # so no letter crosses the gap. The driver side keeps cy.
+        door_logo=dict(cx=145.0, cy=512.0, height=76.0, passenger_seam_u=165.0),
         hood_logo=dict(kind="portrait", max_h=200.0),
         glows=[(85, 190, 170), (175, 905, 230)],    # front wheel arch, rear quarter
         mirror=(260, 427),
@@ -72,7 +76,10 @@ MODELS = {
         hood=6, axis=514.5, y_range=(131.0, 994.0),
         doors_left=(8, 14), doors_right=(7, 13),
         fenders=(3, 2),
-        door_logo=dict(cx=154.0, cy=576.0, height=76.0),
+        # Shorter front door: centring the gap (165) would push the S off its
+        # leading edge, so the gap sits nearer the D: ~5 px of clearance on
+        # each side (gap to D, and S to the door's leading edge).
+        door_logo=dict(cx=154.0, cy=576.0, height=76.0, passenger_seam_u=189.0),
         # The hood is too narrow for the Portrait logo at its 150 px minimum
         # (136 px max with the clear space), so per the guidelines the Logo
         # Mark is used instead.
@@ -169,12 +176,16 @@ def fade_masks(placed, lab, cfg):
     leaf = smoothstep(*LEAF_FADE, d)
     glow = GLOW_PEAK * smoothstep(0, GLOW_RISE, d) * (1 - smoothstep(*GLOW_FALL, d))
     leaf, glow = match_hood_seams((leaf, glow), lab, cfg)
+    # Final rule: nothing enters a logo's pocket (which holds its clear space),
+    # whatever else (seam blending, glows) put there.
+    keep_out = smoothstep(0, 12, d)
+    leaf, glow = leaf * keep_out, glow * keep_out
 
     def uri(a):
         buf = io.BytesIO()
         Image.fromarray(np.round(a * 255).astype(np.uint8), "L").save(buf, "PNG", optimize=True)
         return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-    return uri(leaf), uri(glow)
+    return uri(leaf), uri(glow), uri(keep_out)
 
 
 def duotone_leaves(img):
@@ -295,7 +306,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
             w, hh = hh, w
         placed[key] = dict(kind=kind, box=(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2))
 
-    def put_split(key, cx, cy, h, rot, doors):
+    def put_split(key, cx, cy, h, rot, doors, seam_u=None):
         """Landscape logo spanning both doors, split at the door gap.
 
         On the car the front door's rear edge meets the rear door's front
@@ -315,6 +326,12 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
         fe_b, fe_a = np.polyfit(band, fe + 0.5, 1)   # +0.5: pixel edge, not pixel centre
         rs_b, rs_a = np.polyfit(band, rs - 0.5, 1)
         b, a = rs_b - fe_b, rs_a - fe_a + DOOR_EDGE_HIDDEN   # hidden width = a + b * x
+        if seam_u is not None:
+            # Mark at the rear end (rot -90): put the front door's last visible
+            # line (its edge, less the part curled into the shut line) seam_u
+            # logo units in from the mark's end.
+            seam_y = fe_a + fe_b * cx - DOOR_EDGE_HIDDEN / 2
+            cy = seam_y + seam_u * (h / vb[3]) - w / 2
         cols = np.array([band[0] - 30, band[-1] + 30], float)
         mid = (fe_a + rs_a) / 2 + (fe_b + rs_b) / 2 * cols
         top = cy - w / 2 - 60
@@ -331,7 +348,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
             f'<g clip-path="url(#{key}-front)">{svg}</g>'
             f'<g clip-path="url(#{key}-rear)"><g transform="matrix(1 {b:.6f} 0 1 0 {a:.4f})">{svg_b}</g></g>')
         gap = a + b * cx
-        placed[key] = dict(kind="landscape", gap=gap, front_edge=(fe_a, fe_b), rear_edge=(rs_a, rs_b),
+        placed[key] = dict(kind="landscape", gap=gap, front_edge=(fe_a, fe_b), rear_edge=(rs_a, rs_b), cy=cy,
                            box=(cx - h / 2, cy - w / 2, cx + h / 2, cy + w / 2 + gap))
 
     hl = cfg["hood_logo"]
@@ -341,7 +358,8 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     hood_clear_top = cy - h / 2 - 0.25 * MARK_SHARE[hl["kind"]] * h
     dl = cfg["door_logo"]
     put_split("doorL", dl["cx"], dl["cy"], dl["height"], 90, cfg["doors_left"])       # driver side
-    put_split("doorR", 2 * cfg["axis"] - dl["cx"], dl["cy"], dl["height"], -90, cfg["doors_right"])
+    put_split("doorR", 2 * cfg["axis"] - dl["cx"], dl["cy"], dl["height"], -90, cfg["doors_right"],
+              seam_u=dl.get("passenger_seam_u"))
     # No rear logo: on the car the liftgate folds over its lower lip right
     # where a badge would sit, and Tesla's own badge lands on top of it.
 
@@ -352,7 +370,7 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     hood = (f'<ellipse cx="512" cy="{gy:.1f}" rx="{2.6 * gry:.1f}" ry="{gry:.1f}" fill="url(#glowSoft)"/>'
             if gry >= 40 else "")      # too tight to read as a glow: leave the hood clean
 
-    leaf_mask, glow_mask = fade_masks(placed, lab, cfg)
+    leaf_mask, glow_mask, keep_out_mask = fade_masks(placed, lab, cfg)
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="{N}" height="{N}" viewBox="0 0 {N} {N}">
@@ -397,6 +415,9 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
     <mask id="leafFade" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N}">
       <image width="{N}" height="{N}" preserveAspectRatio="none" href="{leaf_mask}"/>
     </mask>
+    <mask id="keepOut" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N}">
+      <image width="{N}" height="{N}" preserveAspectRatio="none" href="{keep_out_mask}"/>
+    </mask>
     <mask id="glowFade" maskUnits="userSpaceOnUse" x="0" y="0" width="{N}" height="{N}">
       <image width="{N}" height="{N}" preserveAspectRatio="none" href="{glow_mask}"/>
     </mask>
@@ -405,8 +426,8 @@ def build_svg(model, logos_dir, leaves_path, with_logos=True):
   <rect width="{N}" height="{N}" fill="{RED}" mask="url(#glowFade)"/>
   <g mask="url(#leafFade)" style="isolation:isolate">{leaf_layers}
   </g>
-  {glows}
-  {hood}
+  <g mask="url(#keepOut)">{glows}
+  {hood}</g>
   {''.join(parts) if with_logos else ''}
 </svg>
 """
