@@ -44,7 +44,8 @@ Adobe or print and are too large for the car.
 - Hood: Portrait logo on the Model Y (158 px, above the 150 px minimum). The
   Model 3 hood can't fit it at the minimum size, so it uses the Logo Mark, as
   the guidelines direct.
-- Doors: Landscape logo, 300 px long (the guideline minimum), spanning both
+- Doors: Landscape logo, 300 px long on the Model Y (the guideline minimum),
+  ~285 px on the Model 3 (see below), spanning both
   doors on each side and **split at the door gap**. In the template the front
   and rear doors are separated by a 10–14 px gap that the car never shows,
   while on the car their edges meet. So the part of the logo on the rear door
@@ -57,12 +58,14 @@ Adobe or print and are too large for the car.
     any letter crossing it shows a cut. **Passenger side:** the mark faces
     the rear, so the logo is placed with the shut line in the empty space
     between the mark and the D. No letter crosses it, and the mark sits
-    clear of the curve over the rear wheel. On the Model Y there's ~16 px of
-    margin each side. On the Model 3 the front door is shorter, and at full
-    size the shut line grazes the D's lower-left edge. **Driver side:** the
+    clear of the curve over the rear wheel. The position was chosen by
+    scanning for the largest worst-case clearance (shut line to the D and to
+    the mark, S to the door's visible leading edge): ~11 px on the Model Y.
+    The Model 3's front door is shorter, so its wordmark is 5% smaller
+    (~285 px long, on both sides), which gives ≥ 8.7 px clearance. **Driver side:** the
     mark faces forward, and at full size the wordmark can't fit on the rear
     door, so the shut line crosses the T. Both are known trade-offs of
-    keeping the full 300 px size.
+    keeping the full size on the driver side.
   - `preview_door_gap_closed.png` simulates all four door logos as the car
     shows them: gap closed, shut line drawn. In the flat PNG this shows up as a doubled slice of letter inside the
   gap. That's expected. `preview_door_gap_closed.png` shows all four door

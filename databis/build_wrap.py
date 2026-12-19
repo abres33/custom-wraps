@@ -64,8 +64,10 @@ MODELS = {
         # passenger_seam_u: on the passenger side the mark faces the rear, so the
         # logo is placed with the door gap in the empty space between the mark
         # and the D (logo units from the mark's end; that space runs 130-200),
-        # so no letter crosses the gap. The driver side keeps cy.
-        door_logo=dict(cx=145.0, cy=512.0, height=76.0, passenger_seam_u=165.0),
+        # so no letter crosses the gap. Values chosen by scanning for the
+        # largest worst-case clearance (shut line to D and to mark, S to the
+        # door's visible leading edge). The driver side keeps cy.
+        door_logo=dict(cx=145.0, cy=512.0, height=76.0, passenger_seam_u=170.0),
         hood_logo=dict(kind="portrait", max_h=200.0),
         glows=[(85, 190, 170), (175, 905, 230)],    # front wheel arch, rear quarter
         mirror=(260, 427),
@@ -76,10 +78,10 @@ MODELS = {
         hood=6, axis=514.5, y_range=(131.0, 994.0),
         doors_left=(8, 14), doors_right=(7, 13),
         fenders=(3, 2),
-        # Shorter front door: centring the gap (165) would push the S off its
-        # leading edge, so the gap sits nearer the D: ~5 px of clearance on
-        # each side (gap to D, and S to the door's leading edge).
-        door_logo=dict(cx=154.0, cy=576.0, height=76.0, passenger_seam_u=189.0),
+        # Shorter front door: at the full 76 px the shut line could not clear
+        # both the D and the door's leading edge, so the Model 3 wordmark is
+        # 5% smaller (72.2 px, ~285 px long) on both sides.
+        door_logo=dict(cx=154.0, cy=576.0, height=72.2, passenger_seam_u=174.5),
         # The hood is too narrow for the Portrait logo at its 150 px minimum
         # (136 px max with the clear space), so per the guidelines the Logo
         # Mark is used instead.
